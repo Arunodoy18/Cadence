@@ -1,0 +1,12 @@
+APP NAME (30):        Cadence: Learn Languages
+SHORT DESCRIPTION:    Learn to speak 35 languages with a friendly AI conversation partner.
+CATEGORY:             Education        TAGS: Language learning
+PRICE:                Free   ADS: No   (In-app purchases: No — Plus is only a waitlist for now)
+PRIVACY POLICY URL:   https://cadence.buildc3.tech/privacy
+ACCOUNT DELETION URL: https://cadence.buildc3.tech/account-deletion
+CONTACT EMAIL:        arunodoy630@gmail.com   WEBSITE: https://cadence.buildc3.tech
+
+FULL DESCRIPTION: copy from ../PLAY_STORE.md ("Full description")
+DATA SAFETY / CONTENT RATING / PERMISSIONS: copy answers from ../PLAY_STORE.md
+FILES: Cadence-play-store.aab (upload), icon-512.png, feature-graphic-1024x500.png
+SCREENSHOTS:          screenshots/1-7 (1080x1920, upload in order 1-7); plain versions in screenshots/raw
