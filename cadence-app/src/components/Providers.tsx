@@ -13,6 +13,8 @@ type AuthContextValue = {
   status: Status;
   login: (c: Credentials) => Promise<string | null>;
   signup: (c: Credentials) => Promise<string | null>;
+  requestPasswordReset: (email: string) => Promise<string | null>;
+  resetPassword: (c: { email: string; code: string; password: string }) => Promise<string | null>;
   logout: () => Promise<void>;
   setUserName: (name: string) => void;
 };
@@ -75,18 +77,21 @@ export function Providers({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
   }, [applyUser]);
 
-  const authenticate = useCallback(
-    async (action: 'login' | 'signup', c: Credentials): Promise<string | null> => {
+  // Returns an error message to show, or null on success. Endpoints that sign the user in return a token.
+  const post = useCallback(
+    async (path: string, body: object): Promise<string | null> => {
       try {
-        const res = await apiFetch('/api/mobile/auth', {
+        const res = await apiFetch(path, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...c, action }),
+          body: JSON.stringify(body),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) return data.error || 'Something went wrong. Please try again.';
-        await saveToken(data.token);
-        applyUser(data.user);
+        if (data.token) {
+          await saveToken(data.token);
+          applyUser(data.user);
+        }
         return null;
       } catch {
         return 'Can’t reach Cadence — check your internet connection and try again.';
@@ -99,15 +104,17 @@ export function Providers({ children }: { children: React.ReactNode }) {
     () => ({
       user,
       status,
-      login: (c) => authenticate('login', c),
-      signup: (c) => authenticate('signup', c),
+      login: (c: Credentials) => post('/api/mobile/auth', { ...c, action: 'login' }),
+      signup: (c: Credentials) => post('/api/mobile/auth', { ...c, action: 'signup' }),
+      requestPasswordReset: (email) => post('/api/mobile/password/forgot', { email }),
+      resetPassword: (c) => post('/api/mobile/password/reset', c),
       logout: async () => {
         await saveToken(null);
         applyUser(null);
       },
       setUserName: (name) => user && applyUser({ ...user, name }),
     }),
-    [user, status, authenticate, applyUser]
+    [user, status, post, applyUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

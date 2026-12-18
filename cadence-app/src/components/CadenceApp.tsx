@@ -51,7 +51,7 @@ function tokenize(text: string, lang: string): { seg: string; isWord: boolean }[
 }
 
 export default function App() {
-  const { user, status: authStatus, login, signup, logout, setUserName } = useAuth();
+  const { user, status: authStatus, login, signup, requestPasswordReset, resetPassword, logout, setUserName } = useAuth();
 
   // Core navigation state.
   // Every screen change also pushes a history entry, so the Android hardware/
@@ -89,7 +89,10 @@ export default function App() {
   // Android hardware/gesture back button. Behaves like a native app: close any
   // open sheet first, back from a tab returns to Story, back from Story exits.
   // Everything else steps back through the screens the user actually visited.
-  const backState = useRef({ view: 'welcome', picker: false, activeChapter: null as number | null, legalBack: 'charter' });
+  // 'forgot' asks for the email; 'reset' takes the emailed code and a new password.
+  const [authMode, setAuthMode] = useState<'signup' | 'login' | 'forgot' | 'reset'>('signup');
+  const recovering = authMode === 'forgot' || authMode === 'reset';
+  const backState = useRef({ view: 'welcome', recovering: false, picker: false, activeChapter: null as number | null, legalBack: 'charter' });
   useEffect(() => {
     let handle: { remove: () => Promise<void> } | undefined;
     let cancelled = false;
@@ -104,7 +107,7 @@ export default function App() {
           if (ac !== null) return setActiveChapter(null);
           if (v === 'home' || v === 'welcome') return void App.exitApp();
           if (['speakHub', 'immerse', 'social', 'you'].includes(v)) return setView('home');
-          if (v === 'auth') return setView('welcome');
+          if (v === 'auth') return backState.current.recovering ? setAuthMode('login') : setView('welcome');
           const parent: Record<string, string> = {
             reader: 'immerse', convo: 'speakHub', pronounce: 'speakHub', settings: 'you', charter: 'settings',
             notifications: 'settings', achievements: 'you', deck: 'you', score: 'you', share: 'you',
@@ -240,7 +243,7 @@ export default function App() {
       .catch(() => setDeck([]));
   }, [view, lang, authStatus]);
   const [legalBack, setLegalBack] = useState('charter');
-  useEffect(() => { backState.current = { view, picker, activeChapter, legalBack }; }, [view, picker, activeChapter, legalBack]);
+  useEffect(() => { backState.current = { view, recovering, picker, activeChapter, legalBack }; }, [view, recovering, picker, activeChapter, legalBack]);
   const [playingChapter, setPlayingChapter] = useState<number>(0);
   const [lockedToast, setLockedToast] = useState<string>('');
 
@@ -325,8 +328,8 @@ export default function App() {
   const [knownWords, setKnownWords] = useState<Set<string>>(new Set());
 
   // Auth states
-  const [authMode, setAuthMode] = useState<'signup' | 'login'>('signup');
   const [authEmail, setAuthEmail] = useState('');
+  const [authCode, setAuthCode] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authName, setAuthName] = useState('');
   const [authError, setAuthError] = useState('');
@@ -939,6 +942,22 @@ export default function App() {
 
   // Auth Submit
   const [authBusy, setAuthBusy] = useState(false);
+  const switchAuthMode = (mode: typeof authMode) => {
+    setAuthMode(mode);
+    setAuthError('');
+    setAuthPassword('');
+    setAuthCode('');
+  };
+  const resendResetCode = async () => {
+    if (authBusy) return;
+    setAuthError('');
+    setAuthBusy(true);
+    const err = await requestPasswordReset(authEmail);
+    setAuthBusy(false);
+    if (err) return setAuthError(err);
+    setAuthCode('');
+    showToast('New code sent. Use the latest email.');
+  };
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (authBusy) return;
@@ -957,6 +976,18 @@ export default function App() {
         // New account — send them through goal-setting + the placement chat
         // instead of dropping them straight on home with zero onboarding.
         else setView('goals');
+      } else if (authMode === 'forgot') {
+        const err = await requestPasswordReset(authEmail);
+        if (err) setAuthError(err);
+        else switchAuthMode('reset');
+      } else if (authMode === 'reset') {
+        const err = await resetPassword({ email: authEmail, code: authCode, password: authPassword });
+        if (err) setAuthError(err);
+        else {
+          showToast('Password changed. You’re signed in.');
+          switchAuthMode('login');
+          setView('home');
+        }
       } else {
         const err = await login({ email: authEmail, password: authPassword });
         if (err) setAuthError(err);
@@ -2578,7 +2609,7 @@ export default function App() {
             <div className="cd-screen" style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
               {/* Back arrow */}
               <div style={{ display: 'flex', alignItems: 'center', padding: '12px 22px 0', flex: 'none' }}>
-                <span onClick={() => setView('welcome')} style={{ fontSize: '18px', color: '#B5A99E', cursor: 'pointer', padding: '14px 18px', margin: '-14px -18px' }}>‹</span>
+                <span onClick={() => (recovering ? switchAuthMode('login') : setView('welcome'))} style={{ fontSize: '18px', color: '#B5A99E', cursor: 'pointer', padding: '14px 18px', margin: '-14px -18px' }}>‹</span>
               </div>
 
               {/* Scrollable body */}
@@ -2590,10 +2621,15 @@ export default function App() {
 
                 {/* Title & subtitle */}
                 <div style={{ fontFamily: "'Instrument Serif', serif", fontSize: '32px', lineHeight: 1.05, marginBottom: '6px' }}>
-                  {authMode === 'signup' ? 'Create your account' : 'Welcome back'}
+                  {{ signup: 'Create your account', login: 'Welcome back', forgot: 'Reset your password', reset: 'Check your email' }[authMode]}
                 </div>
                 <div style={{ fontSize: '13.5px', color: '#8A7E73', marginBottom: '22px' }}>
-                  {authMode === 'signup' ? 'Save your progress across every device.' : 'Pick up right where you left off.'}
+                  {{
+                    signup: 'Save your progress across every device.',
+                    login: 'Pick up right where you left off.',
+                    forgot: 'Enter your email and we’ll send you a 6-digit code.',
+                    reset: `If ${authEmail.trim()} has a Cadence account, a 6-digit code is on its way. It expires in 15 minutes. Check spam too.`,
+                  }[authMode]}
                 </div>
 
                 {/* Email form fields */}
@@ -2612,6 +2648,7 @@ export default function App() {
                       />
                     </div>
                   )}
+                  {authMode !== 'reset' && (
                   <div style={{ background: '#fff', border: '1px solid #E1D6C4', borderRadius: '13px', padding: '13px 15px' }}>
                     <div style={{ fontSize: '10.5px', color: '#A8927C', marginBottom: '2px' }}>Email</div>
                     <input
@@ -2624,11 +2661,30 @@ export default function App() {
                       style={{ fontSize: '14px', width: '100%' }}
                     />
                   </div>
+                  )}
+                  {authMode === 'reset' && (
                   <div style={{ background: '#fff', border: '1px solid #E1D6C4', borderRadius: '13px', padding: '13px 15px' }}>
-                    <div style={{ fontSize: '10.5px', color: '#A8927C', marginBottom: '2px' }}>Password</div>
+                    <div style={{ fontSize: '10.5px', color: '#A8927C', marginBottom: '2px' }}>6-digit code</div>
+                    <input
+                      className="cd-input-l"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      placeholder="123456"
+                      value={authCode}
+                      onChange={(e) => setAuthCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      required
+                      style={{ fontSize: '14px', width: '100%' }}
+                    />
+                  </div>
+                  )}
+                  {authMode !== 'forgot' && (
+                  <div style={{ background: '#fff', border: '1px solid #E1D6C4', borderRadius: '13px', padding: '13px 15px' }}>
+                    <div style={{ fontSize: '10.5px', color: '#A8927C', marginBottom: '2px' }}>{authMode === 'reset' ? 'New password (at least 8 characters)' : 'Password'}</div>
                     <input
                       className="cd-input-l"
                       type="password"
+                      autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
                       placeholder="••••••••"
                       value={authPassword}
                       onChange={(e) => setAuthPassword(e.target.value)}
@@ -2636,7 +2692,12 @@ export default function App() {
                       style={{ fontSize: '14px', width: '100%' }}
                     />
                   </div>
-
+                  )}
+                  {authMode === 'login' && (
+                    <div style={{ textAlign: 'right' }}>
+                      <button type="button" onClick={() => switchAuthMode('forgot')} style={{ background: 'none', border: 'none', padding: '6px 2px', font: 'inherit', fontSize: '13px', fontWeight: 600, color: '#DB5338', cursor: 'pointer' }}>Forgot password?</button>
+                    </div>
+                  )}
 
                   {authMode === 'signup' && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
@@ -2658,12 +2719,12 @@ export default function App() {
               {/* Fixed bottom CTA area */}
               <div style={{ padding: '16px 28px 22px', flex: 'none' }}>
                 <button type="submit" form="auth-form" disabled={authBusy || (authMode === 'signup' && !(authConsent && authAge))} style={{ width: '100%', opacity: authBusy || (authMode === 'signup' && !(authConsent && authAge)) ? 0.5 : 1, background: '#DB5338', color: '#FBF6EE', border: 'none', borderRadius: '14px', padding: '15px', textAlign: 'center', fontSize: '15px', fontWeight: 600, cursor: 'pointer', marginBottom: '12px' }}>
-                  {authBusy ? 'Please wait…' : authMode === 'signup' ? 'Create account' : 'Log in'}
+                  {authBusy ? 'Please wait…' : { signup: 'Create account', login: 'Log in', forgot: 'Send code', reset: 'Change password' }[authMode]}
                 </button>
                 <div style={{ textAlign: 'center', fontSize: '13px', color: '#8A7E73' }}>
-                  {authMode === 'signup' ? 'Already learning with us? ' : 'New to Cadence? '}
-                  <span onClick={() => setAuthMode(authMode === 'signup' ? 'login' : 'signup')} style={{ color: '#DB5338', fontWeight: 600, cursor: 'pointer' }}>
-                    {authMode === 'signup' ? 'Log in' : 'Sign up'}
+                  {{ signup: 'Already learning with us? ', login: 'New to Cadence? ', forgot: 'Remembered it? ', reset: 'Didn’t get it? ' }[authMode]}
+                  <span onClick={() => (authMode === 'reset' ? resendResetCode() : switchAuthMode(authMode === 'login' ? 'signup' : 'login'))} style={{ color: '#DB5338', fontWeight: 600, cursor: 'pointer' }}>
+                    {{ signup: 'Log in', login: 'Sign up', forgot: 'Log in', reset: 'Send a new code' }[authMode]}
                   </span>
                 </div>
               </div>

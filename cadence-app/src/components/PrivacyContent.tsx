@@ -33,6 +33,7 @@ export function PrivacyContent() {
         <li style={li}><strong>OpenAI</strong> — your speech audio (speech-to-text) and conversation text (AI replies).</li>
         <li style={li}><strong>Microsoft Azure Speech</strong> — your speech audio, for pronunciation scoring.</li>
         <li style={li}><strong>ElevenLabs</strong> — text of the replies, to generate the voice you hear.</li>
+        <li style={li}><strong>Resend</strong> — your email address, to send you a code when you ask to reset your password.</li>
         <li style={li}><strong>Neon (PostgreSQL) and Netlify</strong> — secure database and hosting for your account and progress.</li>
       </ul>
       <p>These providers may process data on servers outside India. They act only on our instructions to deliver the feature you asked for.</p>

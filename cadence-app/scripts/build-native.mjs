@@ -15,6 +15,7 @@ const aside = [
   ['src/lib/db.ts', '.native-build-aside/db.ts'],
   ['src/lib/push.ts', '.native-build-aside/push.ts'],
   ['src/lib/rateLimit.ts', '.native-build-aside/rateLimit.ts'],
+  ['src/lib/passwordReset.ts', '.native-build-aside/passwordReset.ts'],
   ['src/lib/migrate.ts', '.native-build-aside/migrate.ts'],
   ['src/lib/usage.ts', '.native-build-aside/usage.ts'],
 ];

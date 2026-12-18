@@ -1,11 +1,28 @@
 import { getServerSession } from 'next-auth';
-import { decode } from 'next-auth/jwt';
+import { decode, encode } from 'next-auth/jwt';
 import { headers } from 'next/headers';
 import { authOptions } from '@/app/api/auth/[...nextauth]/options';
-import { NextResponse } from 'next/server';
-import { sql } from '@/lib/db';
+import { NextResponse, type NextRequest } from 'next/server';
+import { sessionVersionOf, type AuthedUser } from '@/lib/credentials';
 
-type SessionUser = { id: string; email: string; name: string; plan: string };
+type SessionUser = { id: string; email: string; name: string; plan: string; sessionVersion?: number };
+
+const MAX_AGE = 30 * 24 * 60 * 60; // 30 days, same as the web session
+
+// What the native app gets back after any successful sign-in.
+export async function issueToken({ sessionVersion, ...user }: AuthedUser) {
+  const token = await encode({
+    token: { sub: user.id, userId: user.id, email: user.email, name: user.name, plan: user.plan, sessionVersion },
+    secret: process.env.NEXTAUTH_SECRET!,
+    maxAge: MAX_AGE,
+  });
+  return { token, user };
+}
+
+// Netlify sets x-nf-client-connection-ip; fall back to the first x-forwarded-for hop.
+export function clientIp(req: NextRequest) {
+  return (req.headers.get('x-nf-client-connection-ip') || req.headers.get('x-forwarded-for') || 'unknown').split(',')[0].trim();
+}
 
 export async function getSession() {
   return await getServerSession(authOptions);
@@ -27,6 +44,7 @@ async function getBearerUser(): Promise<SessionUser | null> {
       email: (token.email as string) || '',
       name: (token.name as string) || '',
       plan: 'free',
+      sessionVersion: token.sessionVersion as number | undefined,
     };
   } catch {
     return null;
@@ -35,24 +53,22 @@ async function getBearerUser(): Promise<SessionUser | null> {
 
 const unauthorized = () => ({ error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }), user: null });
 
-// A signed token proves who you were when you signed in — not that the account still exists.
-// Without this check, a deleted user's token would keep working for the rest of its 30 days.
-async function userStillExists(id: string): Promise<boolean> {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return false;
-  const rows = await sql`SELECT 1 FROM users WHERE id = ${id}`;
-  return rows.length > 0;
+// A signed token proves who you were when you signed in — not that the account still exists, or
+// that the password hasn't been reset since. Without this check, a deleted user's token (or a
+// thief's) would keep working for the rest of its 30 days.
+async function checked({ sessionVersion, ...user }: SessionUser) {
+  if (!/^[0-9a-f-]{36}$/i.test(user.id)) return unauthorized();
+  // Tokens issued before session versions existed carry none: they count as 0.
+  return (await sessionVersionOf(user.id)) === (sessionVersion ?? 0) ? { error: null, user } : unauthorized();
 }
 
 export async function requireAuth() {
   const bearerUser = await getBearerUser();
-  if (bearerUser) {
-    return (await userStillExists(bearerUser.id)) ? { error: null, user: bearerUser } : unauthorized();
-  }
+  if (bearerUser) return checked(bearerUser);
 
   const session = await getSession();
   if (!session?.user) return unauthorized();
-  const user = session.user as unknown as SessionUser;
-  return (await userStillExists(user.id)) ? { error: null, user } : unauthorized();
+  return checked(session.user as unknown as SessionUser);
 }
 
 // Kept as a named export so the (many) call sites don't change. Plan limits are enforced

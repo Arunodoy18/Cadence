@@ -20,7 +20,7 @@ export type CredentialsInput = {
   ageConfirmed?: boolean | string;
 };
 
-export type AuthedUser = { id: string; email: string; name: string; plan: string };
+export type AuthedUser = { id: string; email: string; name: string; plan: string; sessionVersion: number };
 
 // DPDP Act, 2023: consent must be free, specific, informed and recorded.
 // These columns store who consented, when, and to which notice version.
@@ -44,13 +44,32 @@ const truthy = (v: unknown) => v === true || v === 'true';
 
 const EMAIL_RE = /^[^\s@\u0000]+@[^\s@\u0000]+\.[^\s@\u0000]+$/;
 
+// One account per person: emails are case-insensitive, so store/compare them lower-cased.
+export function normalizeEmail(raw: unknown): string {
+  const email = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (!email) throw new AuthError('Email is required');
+  if (email.length > 254 || !EMAIL_RE.test(email)) throw new AuthError('Please enter a valid email address');
+  return email;
+}
+
+export function validateNewPassword(password: unknown): string {
+  if (typeof password !== 'string' || password.length < 8) throw new AuthError('Password must be at least 8 characters');
+  if (password.length > 128) throw new AuthError('Password is too long (max 128 characters)');
+  return password;
+}
+
+// Bumped on every password reset; a token carrying an older number is signed out.
+// Read through to_jsonb so this works before the column exists (it is added by the first reset).
+export async function sessionVersionOf(userId: string): Promise<number | null> {
+  const rows = await sql`SELECT to_jsonb(u)->>'session_version' AS v FROM users u WHERE id = ${userId}`;
+  return rows.length ? Number(rows[0].v ?? 0) : null;
+}
+
 export async function authorizeCredentials(input: CredentialsInput): Promise<AuthedUser> {
   const { password, action } = input;
-  // One account per person: emails are case-insensitive, so store/compare them lower-cased.
-  const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
   const name = typeof input.name === 'string' ? input.name.trim() : undefined;
-  if (!email || typeof password !== 'string' || !password) throw new AuthError('Email and password are required');
-  if (email.length > 254 || !EMAIL_RE.test(email)) throw new AuthError('Please enter a valid email address');
+  if (!input.email || typeof password !== 'string' || !password) throw new AuthError('Email and password are required');
+  const email = normalizeEmail(input.email);
   if (password.length > 128) throw new AuthError('Password is too long (max 128 characters)');
   if (name && name.length > 80) throw new AuthError('Name is too long (max 80 characters)');
 
@@ -65,7 +84,7 @@ export async function authorizeCredentials(input: CredentialsInput): Promise<Aut
     if (!truthy(input.ageConfirmed)) {
       throw new AuthError('Please confirm you are 18 or older, or have a parent or guardian\'s consent');
     }
-    if (password.length < 8) throw new AuthError('Password must be at least 8 characters');
+    validateNewPassword(password);
 
     await ensureConsentColumns();
 
@@ -86,7 +105,7 @@ export async function authorizeCredentials(input: CredentialsInput): Promise<Aut
       if (e?.code === '23505') throw new AuthError('An account with this email already exists');
       throw e;
     }
-    return { id, email, name: displayName, plan: 'free' };
+    return { id, email, name: displayName, plan: 'free', sessionVersion: 0 };
   }
 
   const users = await sql`SELECT id, email, name, password_hash FROM users WHERE lower(email) = ${email}`;
@@ -94,5 +113,5 @@ export async function authorizeCredentials(input: CredentialsInput): Promise<Aut
   const user = users[0];
   if (!user.password_hash) throw new AuthError('This account uses social login');
   if (!(await bcrypt.compare(password, user.password_hash))) throw new AuthError('Invalid password');
-  return { id: user.id, email: user.email, name: user.name, plan: 'free' };
+  return { id: user.id, email: user.email, name: user.name, plan: 'free', sessionVersion: (await sessionVersionOf(user.id)) ?? 0 };
 }

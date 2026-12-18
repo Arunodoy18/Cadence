@@ -4,7 +4,7 @@
 export const FIDUCIARY_NAME = 'Cadence';
 export const GRIEVANCE_OFFICER = 'Founder, Cadence';
 export const GRIEVANCE_EMAIL = 'arunodoy630@gmail.com';
-export const NOTICE_EFFECTIVE_DATE = 'October 7, 2026';
+export const NOTICE_EFFECTIVE_DATE = 'December 18, 2026';
 export const APP_DOWNLOAD_URL = 'https://github.com/Arunodoy18/Cadence/releases/tag/latest-apk';
 export const APK_URL = 'https://github.com/Arunodoy18/Cadence/releases/download/latest-apk/Cadence-latest.apk';
 export const RELEASE_PAGE_URL = 'https://github.com/Arunodoy18/Cadence/releases/tag/latest-apk';

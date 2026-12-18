@@ -3,7 +3,7 @@ import CredentialsProvider from 'next-auth/providers/credentials';
 import GoogleProvider from 'next-auth/providers/google';
 import { sql } from '@/lib/db';
 import { v4 as uuidv4 } from 'uuid';
-import { authorizeCredentials, type CredentialsInput } from '@/lib/credentials';
+import { authorizeCredentials, sessionVersionOf, type CredentialsInput } from '@/lib/credentials';
 
 export const authOptions: NextAuthOptions = {
   session: {
@@ -66,6 +66,7 @@ export const authOptions: NextAuthOptions = {
       if (user) {
         token.userId = (user as any).id;
         token.plan = (user as any).plan || 'free';
+        token.sessionVersion = (user as any).sessionVersion ?? (await sessionVersionOf((user as any).id)) ?? 0;
       }
       // Manual session refresh (e.g. right after checkout, so the client sees
       // Plus without needing to log out/in). Never trust a client-supplied
@@ -83,6 +84,7 @@ export const authOptions: NextAuthOptions = {
       if (session.user) {
         (session.user as any).id = token.userId;
         (session.user as any).plan = token.plan;
+        (session.user as any).sessionVersion = token.sessionVersion;
       }
       return session;
     },
