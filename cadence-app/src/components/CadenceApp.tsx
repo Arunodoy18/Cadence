@@ -50,6 +50,9 @@ function tokenize(text: string, lang: string): { seg: string; isWord: boolean }[
   return text.split(/([^\p{L}\p{M}\u200c\u200d]+)/u).filter((x) => x !== '').map((seg) => ({ seg, isWord: WORD_RE.test(seg) && !/[^\p{L}\p{M}\u200c\u200d]/u.test(seg) }));
 }
 
+// 0.3 s of 16 kHz 16-bit mono audio plus the WAV header; anything shorter is an accidental tap.
+const MIN_CLIP_BYTES = 44 + 9600;
+
 export default function App() {
   const { user, status: authStatus, login, signup, requestPasswordReset, resetPassword, logout, setUserName } = useAuth();
 
@@ -245,11 +248,19 @@ export default function App() {
   const [legalBack, setLegalBack] = useState('charter');
   useEffect(() => { backState.current = { view, recovering, picker, activeChapter, legalBack }; }, [view, recovering, picker, activeChapter, legalBack]);
   const [playingChapter, setPlayingChapter] = useState<number>(0);
+  // True only when the open conversation was started as a chapter's final step.
+  // Chats from the Speak tab must not complete a chapter.
+  const [chapterConvo, setChapterConvo] = useState(false);
   const [lockedToast, setLockedToast] = useState<string>('');
 
   // Pronunciation Lab state
   const [pronResult, setPronResult] = useState<any>(null);
   const [recordingPron, setRecordingPron] = useState(false);
+  const [scoringPron, setScoringPron] = useState(false);
+  // Whether the mic button is still held. Starting the mic is slow (and shows a
+  // permission prompt the first time), so the finger can lift before it is ready.
+  const micHeldRef = useRef(false);
+  const micPressRef = useRef(0); // which press a starting recorder belongs to
   const [chatInput, setChatInput] = useState('');
   const [pronAnalyser, setPronAnalyser] = useState<AnalyserNode | null>(null);
   const [pronScore, setPronScore] = useState<number | null>(null);
@@ -675,21 +686,36 @@ export default function App() {
 
   // Pronunciation Lab recording
   const handleStartPronounceMic = async () => {
-    if (recordingPron) return;
+    if (recordingPron || scoringPron || micHeldRef.current) return;
+    micHeldRef.current = true;
+    const press = ++micPressRef.current;
+    // Wake the server while the learner is speaking, so scoring starts at once.
+    apiFetch('/api/usage').catch(() => {});
     try {
       const recorder = new WavRecorder();
-      wavRecorderRef.current = recorder;
       await recorder.start();
+      if (!micHeldRef.current || press !== micPressRef.current) {
+        await recorder.stop();
+        if (press === micPressRef.current) showToast('Microphone ready. Hold the button while you speak.');
+        return;
+      }
+      wavRecorderRef.current = recorder;
+      setPronScore(null);
+      setPronResult(null);
       setPronAnalyser(recorder.analyser);
       setRecordingPron(true);
     } catch (e) {
+      micHeldRef.current = false;
       console.error('Failed to start WavRecorder', e);
+      showToast("Couldn't use the microphone. Please allow it in your phone's settings.");
     }
   };
 
   const handleStopPronounceMic = async () => {
+    micHeldRef.current = false;
     if (!recordingPron || !wavRecorderRef.current) return;
     setRecordingPron(false);
+    setScoringPron(true);
     
     const _L = LANGS[lang] || LANGS.es;
     const L = { ..._L, ...(_L.chapters?.[playingChapter || 0] || {}) };
@@ -699,6 +725,10 @@ export default function App() {
       const audioBlob = await wavRecorderRef.current.stop();
       wavRecorderRef.current = null;
       setPronAnalyser(null);
+      if (audioBlob.size < MIN_CLIP_BYTES) {
+        showToast('That was too short. Hold the button while you speak.');
+        return;
+      }
 
       const formData = new FormData();
       formData.append('file', audioBlob);
@@ -723,6 +753,7 @@ export default function App() {
         console.error("Pronunciation API Error:", data.error);
         showToast(data.error || "Failed to analyze pronunciation.");
       }
+      setScoringPron(false); // the score is on screen; logging it can finish quietly
 
         // Log to database
         if (authStatus === 'authenticated') {
@@ -741,24 +772,37 @@ export default function App() {
     } catch (e) {
       console.error('Pronunciation API error', e);
       showToast('Network error while assessing pronunciation.');
+    } finally {
+      setScoringPron(false);
     }
   };
 
   // Conversation live chat
   const handleStartConvoMic = async () => {
-    if (convo.listening) return;
+    if (convo.listening || micHeldRef.current) return;
+    micHeldRef.current = true;
+    const press = ++micPressRef.current;
+    apiFetch('/api/usage').catch(() => {}); // wake the server while they speak
     try {
       const recorder = new WavRecorder();
-      wavRecorderRef.current = recorder;
       await recorder.start();
+      if (!micHeldRef.current || press !== micPressRef.current) {
+        await recorder.stop();
+        if (press === micPressRef.current) showToast('Microphone ready. Hold the button while you speak.');
+        return;
+      }
+      wavRecorderRef.current = recorder;
       setConvoAnalyser(recorder.analyser);
       setConvo((prev) => ({ ...prev, listening: true }));
     } catch (e) {
+      micHeldRef.current = false;
       console.error('Failed to start WavRecorder for Convo', e);
+      showToast("Couldn't use the microphone. Please allow it in your phone's settings.");
     }
   };
 
   const handleStopConvoMic = async () => {
+    micHeldRef.current = false;
     if (!convo.listening || !wavRecorderRef.current) return;
     setConvo((prev) => ({ ...prev, listening: false }));
 
@@ -766,6 +810,10 @@ export default function App() {
       const audioBlob = await wavRecorderRef.current.stop();
       wavRecorderRef.current = null;
       setConvoAnalyser(null);
+      if (audioBlob.size < MIN_CLIP_BYTES) {
+        showToast('That was too short. Hold the button while you speak.');
+        return;
+      }
 
       // Call /api/stt
       const formData = new FormData();
@@ -801,8 +849,9 @@ export default function App() {
     }
   };
 
-  const startScenario = async (scKey: string, customFirstMsg?: any) => {
+  const startScenario = async (scKey: string, customFirstMsg?: any, forChapter = false) => {
     handleReset();
+    setChapterConvo(forChapter);
     setScenario(scKey);
     setView('convo');
     
@@ -1061,6 +1110,8 @@ export default function App() {
     setLessonResult('');
     setPop(null);
     setShowHints(false);
+    setPronScore(null);
+    setPronResult(null);
     setConvo({ msgs: [], draft: '', thinking: false, listening: false, live: false });
   };
 
@@ -1091,6 +1142,19 @@ export default function App() {
       } catch {}
       showToast("Couldn't save your progress yet — it will sync when you're back online.");
     }
+  };
+
+  // Leaving the debrief. Only a chapter conversation in which the learner actually
+  // said something counts as finishing the chapter.
+  const finishConversation = () => {
+    const spoke = convo.msgs.some((m: any) => m.who === 'u');
+    if (spoke && chapterConvo) {
+      completeMilestone(`ch${playingChapter}_regular`);
+      return;
+    }
+    if (spoke) markPracticedToday();
+    handleReset();
+    setView(chapterConvo ? 'home' : 'speakHub');
   };
 
   const _L = LANGS[lang] || LANGS.es;
@@ -1678,7 +1742,7 @@ export default function App() {
                               if (ch1PronDone) {
                                 setPlayingChapter(i);
                                 setActiveChapter(null);
-                                startScenario(ch.scenario, ch.firstMsg);
+                                startScenario(ch.scenario, ch.firstMsg, true);
                               }
                             }} style={{ display: 'flex', gap: '16px', alignItems: 'center', cursor: ch1PronDone ? 'pointer' : 'default', opacity: ch1PronDone ? 1 : 0.5 }}>
                               <div style={{ width: '44px', height: '44px', borderRadius: '16px', background: ch1LiveDone ? '#2F8F83' : '#fff', border: (!ch1LiveDone && ch1PronDone) ? '2px solid #2F8F83' : ch1LiveDone ? 'none' : '2px solid #D1C8BB', display: 'flex', alignItems: 'center', justifyContent: 'center', color: ch1LiveDone ? '#fff' : ch1PronDone ? '#2F8F83' : '#D1C8BB', fontSize: '16px', flexShrink: 0, zIndex: 2, boxShadow: ch1LiveDone ? '0 4px 12px rgba(47,143,131,0.2)' : (!ch1LiveDone && ch1PronDone) ? '0 4px 12px rgba(47,143,131,0.1)' : 'none' }}>
@@ -1884,6 +1948,7 @@ export default function App() {
                   style={{ 
                     width: '100%', 
                     background: recordingPron ? '#DB5338' : '#2F8F83', 
+                    opacity: scoringPron ? 0.6 : 1,
                     color: '#FBF6EE', 
                     border: 'none', 
                     borderRadius: '16px', 
@@ -1896,7 +1961,7 @@ export default function App() {
                     WebkitUserSelect: 'none'
                   }}
                 >
-                  {recordingPron ? '🎙 Recording... (Release to Stop)' : '🎙 Hold to Record & Assess'}
+                  {recordingPron ? '🎙 Recording... (Release to Stop)' : scoringPron ? 'Checking your pronunciation…' : '🎙 Hold to Record & Assess'}
                 </button>
               </div>
             </div>
@@ -1962,6 +2027,7 @@ export default function App() {
                 <div 
                   onClick={() => {
                     handleReset();
+                    setChapterConvo(true);
                     setView('convo');
                     setScenario('cafe');
                     setConvo({ msgs: [{ who: 'p', n: L.convo[0].n, en: L.convo[0].en }], draft: '', thinking: false, listening: false, live: false });
@@ -2207,7 +2273,7 @@ export default function App() {
                 );
               })()}
               <div style={{ padding: '14px 20px 26px', flex: 'none' }}>
-                <div onClick={() => completeMilestone(`ch${playingChapter}_regular`)} style={{ background: '#DB5338', color: '#FBF6EE', borderRadius: '14px', padding: '14px', textAlign: 'center', fontSize: '15px', fontWeight: 600, cursor: 'pointer' }}>Save words & finish</div>
+                <div onClick={finishConversation} style={{ background: '#DB5338', color: '#FBF6EE', borderRadius: '14px', padding: '14px', textAlign: 'center', fontSize: '15px', fontWeight: 600, cursor: 'pointer' }}>{convo.msgs.some((m: any) => m.who === 'u') ? 'Save words & finish' : 'Done'}</div>
               </div>
             </div>
           )}

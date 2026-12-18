@@ -5,6 +5,10 @@ import { rateLimit } from '@/lib/rateLimit';
 import { consume, refund, limitResponse } from '@/lib/usage';
 import { localeMap } from '@/lib/speechLocales';
 
+// When Whisper fails (billing, outage), skip it for a while instead of making every
+// learner wait for the same failure before the Azure fallback.
+let whisperDownUntil = 0;
+
 export async function POST(req: NextRequest) {
   let charged: { userId: string; kind: any; units: number } | null = null;
   try {
@@ -15,7 +19,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Too many requests — please slow down.' }, { status: 429 });
     }
 
-    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || process.env.OPEN_AI_API || 'dummy-key' });
+    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || process.env.OPEN_AI_API || 'dummy-key', maxRetries: 0, timeout: 8000 });
 
     let formData: FormData;
     try { formData = await req.formData(); } catch { return NextResponse.json({ error: 'Invalid request' }, { status: 400 }); }
@@ -50,12 +54,17 @@ export async function POST(req: NextRequest) {
       requestParams.language = (lang as string).split('-')[0];
     }
 
+    if (Date.now() < whisperDownUntil) {
+      return NextResponse.json({ transcript: await azureTranscribe(buffer, lang) });
+    }
+
     try {
       const response = await openai.audio.transcriptions.create(requestParams);
       return NextResponse.json({ transcript: response.text });
     } catch (openaiError) {
       // OpenAI unavailable (billing, outage, quota) — fall back to Azure Speech
       // so the mic keeps working instead of the whole feature going dark.
+      whisperDownUntil = Date.now() + 10 * 60_000;
       console.error('Whisper failed, falling back to Azure STT:', (openaiError as Error).message);
       const transcript = await azureTranscribe(buffer, lang);
       return NextResponse.json({ transcript });
