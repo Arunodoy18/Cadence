@@ -177,6 +177,15 @@ body {
   display: none;
 }
 
+/* Coloured full-bleed screens are absolutely positioned, so they ignore the safe-area
+   padding on .cd-phone-inner. Android 15+ always draws the app behind the status bar,
+   which put their top buttons underneath it. */
+.cd-screen-fill {
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
 /* Full-screen app layout for any phone/tablet (touch device) in either orientation,
    not just narrow windows — otherwise rotating a phone shows the desktop mock-up frame. */
 @media (max-width: 800px), (hover: none) and (pointer: coarse) {

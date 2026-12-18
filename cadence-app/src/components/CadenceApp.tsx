@@ -156,11 +156,11 @@ export default function App() {
         const { Capacitor } = await import('@capacitor/core');
         if (!Capacitor.isNativePlatform()) return;
         const { StatusBar, Style } = await import('@capacitor/status-bar');
-        const isDarkScreen = view === 'complete' || view === 'convo' || view === 'review';
+        const isDarkScreen = view === 'complete' || view === 'convo' || view === 'review' || view === 'share';
         await StatusBar.setStyle({ style: isDarkScreen ? Style.Dark : Style.Light });
         if (Capacitor.getPlatform() === 'android') {
           // Matches .cd-phone-inner's own background exactly per screen.
-          const bg = view === 'complete' ? '#2F8F83' : view === 'convo' || view === 'review' ? '#241C2A' : '#FBF6EE';
+          const bg = view === 'complete' ? '#2F8F83' : view === 'convo' ? '#241C2A' : view === 'review' ? '#5B3A56' : view === 'share' ? '#1C1714' : '#FBF6EE';
           await StatusBar.setBackgroundColor({ color: bg });
         }
       } catch {
@@ -1933,7 +1933,7 @@ export default function App() {
 
           {/* ===== COMPLETE SCREEN ===== */}
           {view === 'complete' && (
-            <div className="cd-screen" style={{ position: 'absolute', inset: 0, background: '#2F8F83', color: '#F2F7F5', display: 'flex', flexDirection: 'column' }}>
+            <div className="cd-screen cd-screen-fill" style={{ position: 'absolute', inset: 0, background: '#2F8F83', color: '#F2F7F5', display: 'flex', flexDirection: 'column' }}>
               <div className="cd-status-bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 24px 0', fontSize: '12px', fontWeight: 600 }}>
                 <span>9:41</span><span>●●● ◔</span>
               </div>
@@ -2037,7 +2037,7 @@ export default function App() {
 
           {/* ===== CONVERSATION (LIVE AI) ===== */}
           {view === 'convo' && (
-            <div className="cd-screen" style={{ position: 'absolute', inset: 0, background: '#241C2A', color: '#F3ECE2', display: 'flex', flexDirection: 'column' }}>
+            <div className="cd-screen cd-screen-fill" style={{ position: 'absolute', inset: 0, background: '#241C2A', color: '#F3ECE2', display: 'flex', flexDirection: 'column' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 24px 6px', fontSize: '12px', fontWeight: 600 }}>
                 <span onClick={() => setView('speakHub')} style={{ cursor: 'pointer' }}>‹ Leave</span>
                 <span onClick={() => setView('debrief')} style={{ cursor: 'pointer', color: '#E1A23A' }}>End ›</span>
@@ -2783,7 +2783,7 @@ export default function App() {
 
           {/* ===== SHARE CARD ===== */}
           {view === 'share' && (
-            <div className="cd-screen" style={{ position: 'absolute', inset: 0, background: '#1C1714', display: 'flex', flexDirection: 'column' }}>
+            <div className="cd-screen cd-screen-fill" style={{ position: 'absolute', inset: 0, background: '#1C1714', display: 'flex', flexDirection: 'column' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 22px 6px', flex: 'none' }}>
                 <span onClick={() => setView('score')} style={{ fontSize: '18px', color: '#9A8E84', cursor: 'pointer' }}>✕</span>
                 <span style={{ fontSize: '12.5px', fontWeight: 600, color: '#C9BFB4' }}>Share your win</span>
@@ -3047,7 +3047,7 @@ export default function App() {
 
           {/* ===== REVIEW ===== */}
           {view === 'review' && (
-            <div className="cd-screen" style={{ position: 'absolute', inset: 0, background: '#5B3A56', color: '#F3ECE2', display: 'flex', flexDirection: 'column' }}>
+            <div className="cd-screen cd-screen-fill" style={{ position: 'absolute', inset: 0, background: '#5B3A56', color: '#F3ECE2', display: 'flex', flexDirection: 'column' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 24px 0', fontSize: '12px', fontWeight: 600 }}>
                 <span onClick={() => setView('you')} style={{ cursor: 'pointer', fontSize: '18px', color: '#B5A99E' }}>✕</span>
                 <span style={{ letterSpacing: '1px' }}>●●● ◔</span>
